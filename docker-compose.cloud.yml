@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  # Web API服务（同步版本，不需要Redis/Celery）
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.cloud
+    container_name: video-dedup-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./temp_uploads:/app/temp_uploads
+      - ./logs:/app/logs
+    environment:
+      - BASE_DIR=/app
+      - UPLOAD_DIR=/app/temp_uploads
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - PYTHONDONTWRITEBYTECODE=1
+    command: uvicorn app.api_sync:app --host 0.0.0.0 --port 8000 --workers 2
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s

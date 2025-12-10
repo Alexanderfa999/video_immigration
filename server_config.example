@@ -1,0 +1,16 @@
+# 服务器配置示例文件
+# 复制为 server_config 并填写实际值
+
+# === 服务器信息 ===
+SERVER_HOST=192.168.1.100
+SERVER_USER=root
+SERVER_PORT=22
+SERVER_KEY=~/.ssh/id_rsa
+
+# === 部署配置 ===
+DEPLOY_DIR=/opt/video-dedup
+
+# === 使用方法 ===
+# 1. 复制此文件: cp server_config.example server_config
+# 2. 编辑 server_config 填写实际服务器信息
+# 3. 运行部署: ./deploy_remote.sh -h $SERVER_HOST -u $SERVER_USER

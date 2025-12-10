@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  video-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: video-anti-detection-api
+    ports:
+      - "80:80"
+    volumes:
+      - ./temp_uploads:/app/temp_uploads
+      - ./processed_videos:/app/processed_videos
+      - ./logs:/app/logs
+    environment:
+      - PYTHONUNBUFFERED=1
+      - BASE_DIR=/app
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

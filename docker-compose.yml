@@ -1,0 +1,111 @@
+version: '3.8'
+
+services:
+  # Redis服务 - 消息队列
+  redis:
+    image: redis:7-alpine
+    container_name: video-dedup-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - video-dedup-network
+
+  # Web API服务
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: video-dedup-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./temp_uploads:/app/temp_uploads
+      - ./logs:/app/logs
+      - ./app:/app/app
+    environment:
+      - BASE_DIR=/app
+      - UPLOAD_DIR=/app/temp_uploads
+      - REDIS_BROKER_URL=redis://redis:6379/0
+      - REDIS_BACKEND_URL=redis://redis:6379/1
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: uvicorn app.api:app --host 0.0.0.0 --port 8000 --workers 4 --reload
+    restart: unless-stopped
+    networks:
+      - video-dedup-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/strategies', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Celery Worker服务 - 异步任务处理
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: video-dedup-celery-worker
+    volumes:
+      - ./temp_uploads:/app/temp_uploads
+      - ./logs:/app/logs
+      - ./app:/app/app
+    environment:
+      - BASE_DIR=/app
+      - UPLOAD_DIR=/app/temp_uploads
+      - REDIS_BROKER_URL=redis://redis:6379/0
+      - REDIS_BACKEND_URL=redis://redis:6379/1
+      - CELERY_WORKERS=4
+      - CELERY_CONCURRENCY=2
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: celery -A app.tasks worker --loglevel=info --concurrency=2 --max-tasks-per-child=100
+    restart: unless-stopped
+    networks:
+      - video-dedup-network
+    healthcheck:
+      test: ["CMD", "celery", "-A", "app.tasks", "inspect", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Celery Flower - 任务监控（可选）
+  celery-flower:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: video-dedup-flower
+    ports:
+      - "5555:5555"
+    environment:
+      - REDIS_BROKER_URL=redis://redis:6379/0
+      - REDIS_BACKEND_URL=redis://redis:6379/1
+    depends_on:
+      - redis
+      - celery-worker
+    command: celery -A app.tasks flower --port=5555
+    restart: unless-stopped
+    networks:
+      - video-dedup-network
+
+volumes:
+  redis_data:
+    driver: local
+
+networks:
+  video-dedup-network:
+    driver: bridge
